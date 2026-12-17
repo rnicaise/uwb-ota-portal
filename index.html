@@ -138,7 +138,7 @@
     </select>
     <button id="btnSetCadence" disabled>Appliquer</button>
   </div>
-  <div class="note">Cadence réduite (fw v13+) : moins de mesures UWB pour économiser la batterie de la veste.
+  <div class="note">Cadence réduite (fw v13+) : moins de mesures UWB pour économiser la batterie du boîtier selle.
     La règle n'est évaluée qu'à chaque mesure : le délai de détection augmente d'autant.
     L'ordre de tir reste relayé à pleine cadence. Le boîtier redémarre après enregistrement
     (armé si une règle est enregistrée).</div>
@@ -158,8 +158,8 @@
     <button id="btnDfu" disabled>Redémarrer en DFU</button>
   </div>
   <div class="note">Chaque condition doit rester vraie pendant sa durée (0 = immédiat).
-    ET = conditions simultanées (prioritaire sur OU). Inclinaison : celle de l'émetteur (veste) ou
-    du récepteur (boîtier de tir, fw v13+), par rapport à la verticale ou par rapport à l'orientation
+    ET = conditions simultanées (prioritaire sur OU). Inclinaison : celle de l'émetteur (boîtier selle) ou
+    du récepteur (veste = boîtier de tir, fw v13+), par rapport à la verticale ou par rapport à l'orientation
     au moment de l'armement (« réf. armement » : armer avec le boîtier concerné allumé et en position).
     Après armement, le boîtier reset et saute la fenêtre BLE au boot suivant tant qu'il est armé.</div>
 </div>
@@ -177,8 +177,8 @@
   <div class="row">
     <progress id="dfuProgress" max="100" value="0" style="width:100%;display:none"></progress>
   </div>
-  <div class="note">Package .zip signé (nrfutil). Veste : « Redémarrer en DFU » puis choisir « UWBR_DFU ».
-    Boîtier de tir : « Boîtier de tir → DFU » (déconnexion automatique, ses LEDs s'éteignent),
+  <div class="note">Package .zip signé (nrfutil). Boîtier selle : « Redémarrer en DFU » puis choisir « UWBR_DFU ».
+    Boîtier de tir (veste) : « Boîtier de tir → DFU » (déconnexion automatique, ses LEDs s'éteignent),
     puis choisir le .zip responder, « Mettre à jour » et sélectionner « TIR_DFU ».
     Si rien ne se passe pendant 2 min, le boîtier revient en mode normal tout seul.</div>
 </div>
@@ -382,10 +382,10 @@ $("btnSetCadence").onclick = () => {
 // [jeton protocole, libellé du menu, libellé court de l'état]
 const RULE_SOURCES = [
   ["DIST", "Distance", "Dist."],
-  ["TILT", "Inclinaison émetteur (veste)", "Incl. émetteur"],
-  ["TILTREL", "Inclinaison émetteur (veste), réf. armement", "Incl. rel. émetteur"],
-  ["RTILT", "Inclinaison récepteur (boîtier de tir)", "Incl. récepteur"],
-  ["RTILTREL", "Inclinaison récepteur (boîtier de tir), réf. armement", "Incl. rel. récepteur"],
+  ["TILT", "Inclinaison émetteur (boîtier selle)", "Incl. émetteur"],
+  ["TILTREL", "Inclinaison émetteur (boîtier selle), réf. armement", "Incl. rel. émetteur"],
+  ["RTILT", "Inclinaison récepteur (veste)", "Incl. récepteur"],
+  ["RTILTREL", "Inclinaison récepteur (veste), réf. armement", "Incl. rel. récepteur"],
 ];
 let ruleConds = [{ src: "DIST", op: "GT", val: 2.0, ms: 0, link: "END" }];
 
@@ -444,7 +444,7 @@ $("btnRuleAdd").onclick = () => {
 
 $("btnRuleArm").onclick = () => {
   if (fwVersion < 13 && ruleConds.some(c => c.src.startsWith("RTILT"))) {
-    log("Inclinaison du récepteur : firmware v13 requis sur la veste", "rx err");
+    log("Inclinaison du récepteur : firmware v13 requis sur le boîtier selle", "rx err");
     return;
   }
   const parts = [];
