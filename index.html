@@ -90,6 +90,7 @@
     <dt>Firmware</dt><dd id="stFw">—</dd>
     <dt>Profil UWB</dt><dd id="stProfile">—</dd>
     <dt>TX power</dt><dd id="stTxpwr">—</dd>
+    <dt>Cadence UWB</dt><dd id="stCadence">—</dd>
     <dt>Armement</dt><dd id="stArm">—</dd>
   </dl>
   <div class="row" style="margin-top:10px">
@@ -126,6 +127,21 @@
     </select>
     <button id="btnSetTxpwr" disabled>Appliquer</button>
   </div>
+  <div class="row">
+    <label>Cadence</label>
+    <select id="selCadence">
+      <option value="0" selected>Maximum (défaut)</option>
+      <option value="10">100 mesures/s (10 ms)</option>
+      <option value="20">50 mesures/s (20 ms)</option>
+      <option value="50">20 mesures/s (50 ms)</option>
+      <option value="100">10 mesures/s (100 ms)</option>
+    </select>
+    <button id="btnSetCadence" disabled>Appliquer</button>
+  </div>
+  <div class="note">Cadence réduite (fw v13+) : moins de mesures UWB pour économiser la batterie de la veste.
+    La règle n'est évaluée qu'à chaque mesure : le délai de détection augmente d'autant.
+    L'ordre de tir reste relayé à pleine cadence. Le boîtier redémarre après enregistrement
+    (armé si une règle est enregistrée).</div>
 </div>
 
 <div class="card">
@@ -142,8 +158,9 @@
     <button id="btnDfu" disabled>Redémarrer en DFU</button>
   </div>
   <div class="note">Chaque condition doit rester vraie pendant sa durée (0 = immédiat).
-    ET = conditions simultanées (prioritaire sur OU). Inclinaison de la veste : par rapport à la verticale,
-    ou par rapport à l'orientation au moment de l'armement (« réf. armement », fw v12+).
+    ET = conditions simultanées (prioritaire sur OU). Inclinaison : celle de l'émetteur (veste) ou
+    du récepteur (boîtier de tir, fw v13+), par rapport à la verticale ou par rapport à l'orientation
+    au moment de l'armement (« réf. armement » : armer avec le boîtier concerné allumé et en position).
     Après armement, le boîtier reset et saute la fenêtre BLE au boot suivant tant qu'il est armé.</div>
 </div>
 
@@ -175,7 +192,8 @@
   </div>
   <div id="logSlots" style="margin-top:8px"></div>
   <div class="note">Une capture est créée à chaque déclenchement de la règle (ou
-    « Tester la mise à feu ») : ~4,5 s avant + ~0,5 s après, à pleine cadence,
+    « Tester la mise à feu ») : ~4,5 s avant + ~0,5 s après à cadence maximale
+    (en cadence réduite, l'historique est plus long mais moins détaillé),
     avec distance UWB + accéléromètres émetteur et récepteur. 3 emplacements en rotation.</div>
 </div>
 
@@ -196,10 +214,11 @@ const NUS_RX      = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // write
 const NUS_TX      = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // notify
 
 let device = null, rxChar = null, rxBuffer = "";
+let fwVersion = 0; // version applicative lue par CFG,GET_FW (0 = inconnue)
 
 const $ = id => document.getElementById(id);
 const logEl = $("log");
-const connectedButtons = ["btnDisconnect","btnRefresh","btnSetProfile","btnSetTxpwr",
+const connectedButtons = ["btnDisconnect","btnRefresh","btnSetProfile","btnSetTxpwr","btnSetCadence",
   "btnRuleAdd","btnRuleArm","btnDisarm","btnFire","btnFireCountdown","btnDfu","btnRespDfu","btnSend","cmdInput",
   "btnSetName","nameInput","btnLogList","btnLogClear"];
 
@@ -235,7 +254,20 @@ function handleLine(text) {
   log(text, cls);
   // Mise à jour de l'état affiché
   if (text.startsWith("ROLE,"))            $("stRole").textContent = text.slice(5);
-  else if (text.startsWith("FW,"))         { const p = text.slice(3).split(","); $("stFw").textContent = `v${p[0]} (${p[1] || "?"})`; }
+  else if (text.startsWith("FW,")) {
+    const p = text.slice(3).split(",");
+    fwVersion = parseInt(p[0], 10) || 0;
+    $("stFw").textContent = `v${p[0]} (${p[1] || "?"})`;
+    // Une commande inconnue fait redémarrer un firmware plus ancien :
+    // n'interroger la cadence qu'à partir de la v13.
+    if (fwVersion >= 13) send("CFG,GET_CADENCE");
+    else $("stCadence").textContent = "maximum (réglable à partir du fw v13)";
+  }
+  else if (text.startsWith("CADENCE,"))    showCadence(parseInt(text.slice(8), 10));
+  else if (text.startsWith("ACK,CADENCE,")) {
+    showCadence(parseInt(text.split(",")[2], 10));
+    if (text.includes("SAVED")) log("Sauvegardé — le boîtier redémarre et se déconnecte", "sys");
+  }
   else if (text.startsWith("NAME,"))       { $("stName").textContent = text.slice(5); $("nameInput").value = text.slice(5); }
   else if (text.startsWith("PROFILE,"))    $("stProfile").textContent = text.slice(8);
   else if (text.startsWith("TXPWR,"))      $("stTxpwr").textContent = text.slice(6);
@@ -248,6 +280,13 @@ function handleLine(text) {
     if (text.includes("SAVED")) log("Sauvegardé — le boîtier redémarre et se déconnecte", "sys");
   }
   else if (text.startsWith("ACK,NAME,"))   $("stName").textContent = text.split(",")[2];
+}
+
+function showCadence(ms) {
+  if (isNaN(ms)) return;
+  $("stCadence").textContent = ms === 0 ? "maximum" : `~${Math.round(1000 / ms)} mesures/s (${ms} ms)`;
+  const sel = $("selCadence");
+  if ([...sel.options].some(o => +o.value === ms)) sel.value = String(ms);
 }
 
 function onNotify(event) {
@@ -263,7 +302,7 @@ function onNotify(event) {
 function onDisconnected() {
   setState("", "Déconnecté");
   log("Boîtier déconnecté (retour en mode UWB si commande envoyée)", "sys");
-  device = null; rxChar = null; rxBuffer = "";
+  device = null; rxChar = null; rxBuffer = ""; fwVersion = 0;
 }
 
 async function connect() {
@@ -334,8 +373,20 @@ $("btnSetName").onclick = () => {
   send(`CFG,NAME,${name}`);
 };
 $("btnSetTxpwr").onclick = () => send(`CFG,TXPWR,${$("selTxpwr").value}`);
+$("btnSetCadence").onclick = () => {
+  if (fwVersion < 13) { log("Cadence réglable à partir du firmware v13", "rx err"); return; }
+  send(`CFG,CADENCE,${$("selCadence").value}`);
+};
 
 // --- Builder de logique de déclenchement ---
+// [jeton protocole, libellé du menu, libellé court de l'état]
+const RULE_SOURCES = [
+  ["DIST", "Distance", "Dist."],
+  ["TILT", "Inclinaison émetteur (veste)", "Incl. émetteur"],
+  ["TILTREL", "Inclinaison émetteur (veste), réf. armement", "Incl. rel. émetteur"],
+  ["RTILT", "Inclinaison récepteur (boîtier de tir)", "Incl. récepteur"],
+  ["RTILTREL", "Inclinaison récepteur (boîtier de tir), réf. armement", "Incl. rel. récepteur"],
+];
 let ruleConds = [{ src: "DIST", op: "GT", val: 2.0, ms: 0, link: "END" }];
 
 function ruleUnit(src) { return src === "DIST" ? "m" : "°"; }
@@ -353,9 +404,7 @@ function renderRule() {
         <option value="OR"${ruleConds[i - 1].link === "OR" ? " selected" : ""}>OU</option>
       </select>` : `<span style="color:var(--muted)">Si</span>`}
       <select data-i="${i}" data-k="src">
-        <option value="DIST"${c.src === "DIST" ? " selected" : ""}>Distance</option>
-        <option value="TILT"${c.src === "TILT" ? " selected" : ""}>Inclinaison</option>
-        <option value="TILTREL"${c.src === "TILTREL" ? " selected" : ""}>Inclinaison (réf. armement)</option>
+        ${RULE_SOURCES.map(([v, label]) => `<option value="${v}"${c.src === v ? " selected" : ""}>${label}</option>`).join("")}
       </select>
       <select data-i="${i}" data-k="op">
         <option value="GT"${c.op === "GT" ? " selected" : ""}>&gt;</option>
@@ -394,6 +443,10 @@ $("btnRuleAdd").onclick = () => {
 };
 
 $("btnRuleArm").onclick = () => {
+  if (fwVersion < 13 && ruleConds.some(c => c.src.startsWith("RTILT"))) {
+    log("Inclinaison du récepteur : firmware v13 requis sur la veste", "rx err");
+    return;
+  }
   const parts = [];
   for (let i = 0; i < ruleConds.length; i++) {
     const c = ruleConds[i];
@@ -412,7 +465,8 @@ function ruleToText(payload) {
   for (let i = 0; i < p.length;) {
     const src = p[i], op = p[i + 1], val = parseFloat(p[i + 2]), ms = parseInt(p[i + 3], 10);
     if (!src || !op || isNaN(val) || isNaN(ms)) break;
-    out.push(`${src === "TILT" ? "Incl." : src === "TILTREL" ? "Incl. rel." : "Dist."} ${op === "GT" ? ">" : "<"} ${val}${ruleUnit(src)}${ms ? ` pdt ${ms} ms` : ""}`);
+    const label = (RULE_SOURCES.find(s => s[0] === src) || [src, src, src])[2];
+    out.push(`${label} ${op === "GT" ? ">" : "<"} ${val}${ruleUnit(src)}${ms ? ` pdt ${ms} ms` : ""}`);
     const cond = { src, op, val, ms, link: "END" };
     i += 4;
     if (i < p.length) {
