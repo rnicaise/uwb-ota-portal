@@ -165,6 +165,42 @@
 </div>
 
 <div class="card">
+  <h2>Veste — logique de chute n°1</h2>
+  <div class="row">
+    <label>Roulis</label>
+    <select id="selVestRoll">
+      <option value="" selected>— choisir l'axe —</option>
+      <option value="X">Gyroscope X</option>
+      <option value="Y">Gyroscope Y</option>
+      <option value="Z">Gyroscope Z</option>
+      <option value="T">Rotation totale (3 axes)</option>
+    </select>
+  </div>
+  <div class="row">
+    <label>Bascule avant</label>
+    <select id="selVestForward">
+      <option value="" selected>— choisir l'axe —</option>
+      <option value="X">Gyroscope X</option>
+      <option value="Y">Gyroscope Y</option>
+      <option value="Z">Gyroscope Z</option>
+      <option value="T">Rotation totale (3 axes)</option>
+    </select>
+  </div>
+  <div class="row">
+    <button id="btnVestArm" disabled>Armer la veste</button>
+    <button id="btnVestDisarm" disabled>Désarmer la veste</button>
+  </div>
+  <div class="note">Logique évaluée par la veste sur son propre capteur, même sans liaison UWB
+    (firmware boîtier selle v14+, veste v3+). Une seule règle suffit pour tirer :
+    perte d'appui (moins de 0,62 g, roulis de plus de 30 °/s et 2,4° cumulés, pendant 186 ms),
+    bascule latérale (moins de 0,275 g, roulis de plus de 28 °/s et 2° cumulés, pendant 36 ms),
+    bascule avant (plus de 145 °/s et 29° cumulés, sous 7,9 g, pendant 5 ms).
+    L'ordre est relayé par le boîtier selle après déconnexion. La veste répond par des bips :
+    deux montants = armée, un long grave = désarmée, trois graves = refus (capteur indisponible).
+    Elle repart désarmée à chaque allumage et après un tir.</div>
+</div>
+
+<div class="card">
   <h2>Mise à jour firmware (OTA)</h2>
   <div class="row">
     <input type="file" id="dfuFile" accept=".zip" style="color:var(--muted)">
@@ -219,7 +255,7 @@ let fwVersion = 0; // version applicative lue par CFG,GET_FW (0 = inconnue)
 const $ = id => document.getElementById(id);
 const logEl = $("log");
 const connectedButtons = ["btnDisconnect","btnRefresh","btnSetProfile","btnSetTxpwr","btnSetCadence",
-  "btnRuleAdd","btnRuleArm","btnDisarm","btnFire","btnFireCountdown","btnDfu","btnRespDfu","btnSend","cmdInput",
+  "btnRuleAdd","btnRuleArm","btnDisarm","btnVestArm","btnVestDisarm","btnFire","btnFireCountdown","btnDfu","btnRespDfu","btnSend","cmdInput",
   "btnSetName","nameInput","btnLogList","btnLogClear"];
 
 if (!navigator.bluetooth) $("unsupported").style.display = "block";
@@ -499,6 +535,30 @@ $("btnRespDfu").onclick = () => {
     "✔ Ordre envoyé — le boîtier de tir passe en mode mise à jour (ses LEDs s'éteignent).");
   $("dfuStatus").textContent = "→ Choisissez le .zip responder puis « Mettre à jour » et sélectionnez « TIR_DFU » (fenêtre de 2 min).";
   document.getElementById("dfuFile").scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+// --- Logique de chute de la veste (ordre relayé par le boîtier selle) ---
+// Une commande inconnue fait redémarrer un firmware plus ancien : v14 requise.
+function vestOrderAllowed() {
+  if (fwVersion >= 14) return true;
+  log("Logique de la veste : firmware v14 requis sur le boîtier selle", "rx err");
+  return false;
+}
+$("btnVestArm").onclick = () => {
+  if (!vestOrderAllowed()) return;
+  const roll = $("selVestRoll").value, forward = $("selVestForward").value;
+  if (!roll || !forward) {
+    log("Choisir l'axe du roulis et celui de la bascule avant", "rx err");
+    return;
+  }
+  if (!confirm("Armer la logique de chute n°1 sur la veste ?\n\nDéconnexion automatique, puis deux bips montants sur la veste. Elle peut ensuite tirer seule dès qu'une règle est remplie.")) return;
+  sendThenDisconnect(`VEST,ARM,1,${roll},${forward}`,
+    "✔ Ordre d'armement envoyé — deux bips montants sur la veste = armée.");
+};
+$("btnVestDisarm").onclick = () => {
+  if (!vestOrderAllowed()) return;
+  sendThenDisconnect("VEST,DISARM",
+    "✔ Ordre de désarmement envoyé — un bip long et grave sur la veste = désarmée.");
 };
 $("btnFireCountdown").onclick = () => {
   if (confirm("Tir test avec compte à rebours : déconnexion automatique, puis le boîtier de tir bipe pendant 10 s et tire. Continuer ?"))
